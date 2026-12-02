@@ -1,3 +1,4 @@
+import math
 import os
 import time
 from datetime import datetime, timezone, timedelta
@@ -9,7 +10,7 @@ from supabase import create_client
 
 KST = timezone(timedelta(hours=9))
 NOW_KST = datetime.now(KST)
-TODAY_STR = NOW_KST.strftime("%Y-%m-%d")
+TODAY_STR = os.environ.get("TARGET_DATE", "").strip() or NOW_KST.strftime("%Y-%m-%d")
 
 supabase = create_client(
     os.environ["SUPABASE_URL"],
@@ -18,10 +19,20 @@ supabase = create_client(
 gemini = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
 CANDIDATE_MODELS = [
-    "gemini-3.8-flash",
     "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
 ]
+
+
+def sanitize_for_json(obj):
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: sanitize_for_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [sanitize_for_json(v) for v in obj]
+    return obj
 
 
 class TakeawayItem(BaseModel):
@@ -92,11 +103,14 @@ def fetch_macro_data():
     for key, name, symbol, unit in tickers:
         try:
             hist = yf.Ticker(symbol).history(period="5d")
-            if len(hist) >= 2:
-                close = float(hist["Close"].iloc[-1])
-                prev = float(hist["Close"].iloc[-2])
+            closes = hist["Close"].dropna()
+            if len(closes) >= 2:
+                close = float(closes.iloc[-1])
+                prev = float(closes.iloc[-2])
+                if not (math.isfinite(close) and math.isfinite(prev) and prev != 0):
+                    continue
                 diff = round(close - prev, 2)
-                change_pct = round((diff / prev) * 100, 2) if prev else 0.0
+                change_pct = round((diff / prev) * 100, 2)
                 arrow = "▲ +" if diff > 0 else ("▼ " if diff < 0 else "")
                 if unit == "$":
                     display_val = f"${close:,.2f}"
@@ -115,7 +129,7 @@ def fetch_macro_data():
                     "display_val": display_val,
                     "change_pct": change_pct,
                     "delta_text": delta_text,
-                    "note": f"yfinance 최근 마감 ({hist.index[-1].strftime('%m/%d')})",
+                    "note": f"yfinance 최근 마감 ({closes.index[-1].strftime('%m/%d')})",
                 })
         except Exception as e:
             print(f"[매크로 수집 건너뜀] {name} ({symbol}): {e}")
@@ -130,10 +144,13 @@ def fetch_watchlist_snapshot():
         change_pct = 0.0
         try:
             hist = yf.Ticker(row["yf_ticker"]).history(period="5d")
-            if len(hist) >= 2:
-                close_val = round(float(hist["Close"].iloc[-1]), 2)
-                prev_val = float(hist["Close"].iloc[-2])
-                change_pct = round(((close_val - prev_val) / prev_val) * 100, 2) if prev_val else 0.0
+            closes = hist["Close"].dropna()
+            if len(closes) >= 2:
+                c = float(closes.iloc[-1])
+                p = float(closes.iloc[-2])
+                if math.isfinite(c) and math.isfinite(p) and p != 0:
+                    close_val = round(c, 2)
+                    change_pct = round(((close_val - p) / p) * 100, 2)
         except Exception as e:
             print(f"[관심종목 시세 건너뜀] {row['yf_ticker']}: {e}")
         items.append({
@@ -198,9 +215,9 @@ def main():
     prompt = f"""
     기준일: {TODAY_STR} (한국 시간 오전 브리핑)
     아래 확정된 매크로 지표와 관심종목 등락률을 바탕으로 한국어 글로벌 데일리 시장 브리핑을 작성해줘.
-    - 매크로 지표: {macro_data}
-    - 관심종목 현황: {watchlist_snap}
-    - 작성 규칙:
+- 매크로 지표: {macro_data}
+- 관심종목 현황: {watchlist_snap}
+- 작성 규칙:
       1) 개인 자산·보유 수량·계좌 표현은 절대 쓰지 말고 순수 공개 시장 관점으로 작성할 것.
       2) takeaways는 핵심 시사점 3개(각각 title, detail)로 작성할 것.
       3) key_movers는 상승 상위 3~4개(gainers)와 하락 상위 3~4개(losers)로 분리하고 한 줄 사유(reason)를 적을 것.
@@ -211,14 +228,12 @@ def main():
 
     ai_data = generate_briefing_with_fallback(prompt)
 
-    # AI 요약에 메타데이터 보강
     ai_summary = ai_data["ai_summary"]
     ai_summary["us_date_label"] = "미국 전일 마감 종가 기준"
     ai_summary["kr_date_label"] = "한국 전일 마감 종가 기준"
     ai_summary["fx_val"] = fx_item["display_val"] if fx_item else "-"
     ai_summary["fx_delta"] = fx_item["delta_text"] if fx_item else "-"
 
-    # 관심종목 코멘트에 확정 등락률 병합
     snap_map = {w["ticker"].upper(): w for w in watchlist_snap}
     merged_wl_comments = []
     for c in ai_data["watchlist_comments"]:
@@ -228,7 +243,7 @@ def main():
             c["price"] = matched["price"]
         merged_wl_comments.append(c)
 
-    payload = {
+    payload = sanitize_for_json({
         "briefing_date": TODAY_STR,
         "macro_data": macro_data,
         "heatmap_data": heatmap_data,
@@ -236,7 +251,7 @@ def main():
         "key_movers": ai_data["key_movers"],
         "watchlist_comments": merged_wl_comments,
         "calendar_events": ai_data["calendar_events"],
-    }
+    })
 
     supabase.table("daily_briefings").upsert(payload).execute()
     print(f"[{TODAY_STR}] 데일리 브리핑 v2 DB 적재 완료")
