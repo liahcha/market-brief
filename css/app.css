@@ -1,0 +1,349 @@
+/* =========================================================
+   Market Brief v3 — Theme Variables, Components & Utilities
+   ========================================================= */
+:root {
+  --bg-page: #090d16;
+  --bg-sidebar: rgba(7, 11, 22, 0.96);
+  --bg-surface: rgba(15, 23, 42, 0.82);
+  --bg-surface-solid: #0f172a;
+  --bg-subtle: rgba(30, 41, 59, 0.56);
+  --bg-hover: rgba(30, 41, 59, 0.92);
+  --border-color: rgba(51, 65, 85, 0.65);
+  --border-strong: rgba(71, 85, 105, 0.85);
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --up-color: #34d399;
+  --up-bg: rgba(16, 185, 129, 0.15);
+  --down-color: #fb7185;
+  --down-bg: rgba(244, 63, 94, 0.15);
+  --flat-color: #94a3b8;
+
+  /* Heatmap tile palette (US default: green=up, red=down) */
+  --tile-up-3: #15803d;
+  --tile-up-3-bd: #22c55e;
+  --tile-up-2: #166534;
+  --tile-up-2-bd: #16a34a;
+  --tile-up-1: #14532d;
+  --tile-up-1-bd: #15803d;
+  --tile-flat: #334155;
+  --tile-flat-bd: #475569;
+  --tile-dn-1: #7f1d1d;
+  --tile-dn-1-bd: #991b1b;
+  --tile-dn-2: #991b1b;
+  --tile-dn-2-bd: #b91c1c;
+  --tile-dn-3: #b91c1c;
+  --tile-dn-3-bd: #ef4444;
+}
+
+[data-market-color="kr"] {
+  --up-color: #fb7185;
+  --up-bg: rgba(244, 63, 94, 0.16);
+  --down-color: #60a5fa;
+  --down-bg: rgba(59, 130, 246, 0.16);
+
+  --tile-up-3: #b91c1c;
+  --tile-up-3-bd: #ef4444;
+  --tile-up-2: #991b1b;
+  --tile-up-2-bd: #dc2626;
+  --tile-up-1: #7f1d1d;
+  --tile-up-1-bd: #991b1b;
+  --tile-dn-1: #1e3a8a;
+  --tile-dn-1-bd: #1d4ed8;
+  --tile-dn-2: #1d4ed8;
+  --tile-dn-2-bd: #2563eb;
+  --tile-dn-3: #2563eb;
+  --tile-dn-3-bd: #60a5fa;
+}
+
+[data-theme="light"] {
+  --bg-page: #f3f6fb;
+  --bg-sidebar: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-surface-solid: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --bg-hover: #e2e8f0;
+  --border-color: #dbe3ee;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --up-color: #059669;
+  --up-bg: rgba(5, 150, 105, 0.12);
+  --down-color: #e11d48;
+  --down-bg: rgba(225, 29, 72, 0.12);
+}
+
+[data-theme="light"][data-market-color="kr"] {
+  --up-color: #e11d48;
+  --up-bg: rgba(225, 29, 72, 0.12);
+  --down-color: #2563eb;
+  --down-bg: rgba(37, 99, 235, 0.12);
+}
+
+body {
+  font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-card {
+  background: var(--bg-surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-color);
+  border-radius: 0.875rem;
+}
+
+.subtle-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+}
+
+.sidebar-panel {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-color);
+}
+
+.text-up { color: var(--up-color); }
+.text-down { color: var(--down-color); }
+.text-flat { color: var(--flat-color); }
+.text-main { color: var(--text-primary); }
+.text-sub { color: var(--text-secondary); }
+.text-dim { color: var(--text-muted); }
+
+/* ---------------- Heatmap / Sector Map ---------------- */
+.sector-tile,
+.finviz-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0.65rem 0.45rem;
+  border-radius: 0.6rem;
+  text-align: center;
+  color: #ffffff;
+  transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sector-tile:hover,
+.finviz-tile:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.1);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.tile-up-3, .finviz-gain-deep { background: var(--tile-up-3); border: 1px solid var(--tile-up-3-bd); color: #fff; }
+.tile-up-2, .finviz-gain      { background: var(--tile-up-2); border: 1px solid var(--tile-up-2-bd); color: #fff; }
+.tile-up-1, .finviz-gain-light{ background: var(--tile-up-1); border: 1px solid var(--tile-up-1-bd); color: #fff; }
+.tile-flat                    { background: var(--tile-flat); border: 1px solid var(--tile-flat-bd); color: #f8fafc; }
+.tile-dn-1, .finviz-loss-light{ background: var(--tile-dn-1); border: 1px solid var(--tile-dn-1-bd); color: #fff; }
+.tile-dn-2, .finviz-loss      { background: var(--tile-dn-2); border: 1px solid var(--tile-dn-2-bd); color: #fff; }
+.tile-dn-3, .finviz-loss-deep { background: var(--tile-dn-3); border: 1px solid var(--tile-dn-3-bd); color: #fff; }
+
+/* Light-mode adjustment for legacy Finviz HTML snapshots */
+[data-theme="light"] #heatmap-content .bg-slate-900\/90 {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+[data-theme="light"] #heatmap-content .text-slate-300 {
+  color: #334155 !important;
+}
+[data-theme="light"] #heatmap-content .border-slate-800 {
+  border-color: #e2e8f0 !important;
+}
+
+/* Weighted S&P 500 11-sector treemap grid */
+.sp500-treemap {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: minmax(76px, auto);
+  gap: 0.5rem;
+}
+
+@media (max-width: 767px) {
+  .sp500-treemap {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(78px, auto);
+  }
+  .sp500-treemap > .sector-tile {
+    grid-column: span 1 !important;
+    grid-row: span 1 !important;
+  }
+  .sp500-treemap > .sector-tile.sector-xlk {
+    grid-column: span 2 !important;
+  }
+}
+
+/* ---------------- Sidebar Archive Tree ---------------- */
+.year-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  border-radius: 0.5rem;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.year-group-header:hover { background: var(--bg-hover); color: var(--text-primary); }
+.year-group.collapsed .year-months { display: none; }
+.year-group.collapsed .year-chevron { transform: rotate(-90deg); }
+
+.month-box {
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  padding: 0.45rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.month-box.active-month {
+  border-color: rgba(59, 130, 246, 0.75);
+  background: var(--accent-soft);
+}
+.month-box.collapsed .month-dates { display: none; }
+.month-box.collapsed .month-chevron { transform: rotate(-90deg); }
+
+.date-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.38rem 0.55rem;
+  border-radius: 0.5rem;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+  text-align: left;
+  cursor: pointer;
+}
+.date-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.date-btn.active {
+  background: rgba(37, 99, 235, 0.22);
+  color: #60a5fa;
+  border-color: rgba(59, 130, 246, 0.45);
+  font-weight: 700;
+}
+
+/* ---------------- Interactive Pills & Controls ---------------- */
+.seg-btn {
+  padding: 0.3rem 0.68rem;
+  border-radius: 0.45rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.seg-btn:hover { color: var(--text-primary); }
+.seg-btn.active { background: #2563eb; color: #ffffff; }
+
+.wl-chip {
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  padding: 0.38rem 0.72rem;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: all 0.15s ease;
+}
+.wl-chip:hover { background: var(--bg-hover); color: var(--text-primary); }
+.wl-chip.active { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+
+.filter-pill {
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0.26rem 0.6rem;
+  border-radius: 0.45rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.filter-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+.filter-pill.active-type { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+.filter-pill.active-sector { background: #7c3aed; border-color: #7c3aed; color: #ffffff; }
+.filter-pill.active-signal { background: #0f766e; border-color: #0f766e; color: #ffffff; }
+
+/* ---------------- Form Inputs (Calculators) ---------------- */
+.mb-input {
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.55rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.mb-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.mb-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 0.28rem;
+}
+
+/* ---------------- Section Quick-Nav ---------------- */
+.quick-nav-link {
+  padding: 0.25rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.quick-nav-link:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+/* ---------------- Skeleton & Scrollbars ---------------- */
+@keyframes pulse-soft {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+.skeleton {
+  background: var(--bg-subtle);
+  border-radius: 0.6rem;
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); border-radius: 9999px; }
