@@ -1,5 +1,5 @@
 // Market Brief v4 — Lightweight PWA Service Worker (Network-First for Fresh Data)
-const CACHE_NAME = "market-brief-v4";
+const CACHE_NAME = "market-brief-v5";
 const APP_SHELL = [
   "./",
   "./index.html",

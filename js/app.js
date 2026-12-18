@@ -19,7 +19,7 @@ const state = {
   currentView: "daily",   // "daily" | "monthly"
   currentMonthKey: null,
   monthlyChartIndicator: "sp500",
-  heatmapMode: "sectors", // "sectors" | "live"
+  heatmapMode: "live",    // "live" | "sectors"
   heatmapPeriod: "change_pct",
   macroCategory: "전체",
   calendarKind: "all",
@@ -296,7 +296,6 @@ async function loadBriefingByDate(dateStr, { scrollTop = true } = {}) {
     const data = await api.fetchBriefingByDate(dateStr);
     state.currentDate = dateStr;
     state.currentBriefing = data;
-    state.heatmapMode = "sectors";
     highlightSidebar();
     renderDailyBriefing(state, { onOpenTools: openToolsPage });
     closeMobileSidebar();
@@ -494,7 +493,7 @@ function bindEvents() {
   // Heatmap mode switcher (2 buttons: sectors | live)
   document.querySelectorAll("#heatmap-mode-tabs .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.heatmapMode = btn.getAttribute("data-mode") || "sectors";
+      state.heatmapMode = btn.getAttribute("data-mode") || "live";
       renderHeatmapSection(state, {
         onSelectTicker: (ticker) => {
           state.selectedWatchlistTicker = ticker;
