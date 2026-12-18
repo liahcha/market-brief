@@ -56,6 +56,59 @@ class SupabaseStore:
         clean = sanitize_for_json(payload)
         self.client.table("daily_briefings").upsert(clean, on_conflict="briefing_date").execute()
 
+    def list_briefing_dates(self) -> list[str]:
+        res = self.client.table("daily_briefings").select("briefing_date").order("briefing_date").execute()
+        return [r["briefing_date"] for r in (res.data or []) if r.get("briefing_date")]
+
+    def delete_before_date(self, start_date: str) -> None:
+        """지정 시작일 이전의 일간 브리핑 및 월간 리포트 삭제 (예: 2026-11-01 이전 10월 데이터 정리)."""
+        self.client.table("daily_briefings").delete().lt("briefing_date", start_date).execute()
+        log.info("[DB 정리] daily_briefings < %s 삭제 완료", start_date)
+        try:
+            self.client.table("monthly_reports").delete().lt("month_key", start_date[:7]).execute()
+            log.info("[DB 정리] monthly_reports < %s 삭제 완료", start_date[:7])
+        except Exception as e:  # noqa: BLE001
+            log.warning("[DB 정리] monthly_reports 삭제 건너뜀: %s", e)
+
+    def sync_watchlist_catalog(self, catalog: list[dict]) -> int:
+        """watchlist 테이블을 최신 카탈로그(SPCX 섹터 교정, is_holding, 신규 테마 10종목)로 동기화.
+
+        is_holding 컬럼이 아직 DB에 없는 경우 자동으로 컬럼을 제외하고 안전하게 동기화한다.
+        """
+        existing_res = self.client.table("watchlist").select("*").execute()
+        existing_rows = existing_res.data or []
+        by_ticker = {str(r.get("yf_ticker") or "").upper(): r for r in existing_rows}
+        has_holding_col = bool(existing_rows and "is_holding" in existing_rows[0])
+
+        changed = 0
+        for idx, item in enumerate(catalog, start=1):
+            tk = item["yf_ticker"].upper()
+            payload = {
+                "tv_symbol": item["tv_symbol"],
+                "yf_ticker": item["yf_ticker"],
+                "name": item["name"],
+                "asset_type": item["asset_type"],
+                "sector": item["sector"],
+                "display_order": item.get("display_order", idx),
+                "is_active": True,
+            }
+            if has_holding_col:
+                payload["is_holding"] = bool(item.get("is_holding", False))
+
+            if tk in by_ticker:
+                row_id = by_ticker[tk].get("id")
+                if row_id is not None:
+                    self.client.table("watchlist").update(payload).eq("id", row_id).execute()
+                else:
+                    self.client.table("watchlist").update(payload).eq("yf_ticker", item["yf_ticker"]).execute()
+                changed += 1
+            else:
+                self.client.table("watchlist").insert(payload).execute()
+                changed += 1
+
+        log.info("[watchlist 동기화] 총 %d종목 반영 완료 (is_holding 컬럼=%s)", changed, has_holding_col)
+        return changed
+
     def sync_monthly_report(self, briefing_date: str) -> None:
         """해당 월의 일별 브리핑을 집계해 monthly_reports 테이블을 자동 갱신 (best-effort)."""
         month_key = briefing_date[:7]

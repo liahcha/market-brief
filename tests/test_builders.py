@@ -92,3 +92,32 @@ def test_fallback_ai_output_and_json_sanitizer():
     dirty = {"ok": 1.5, "bad_nan": float("nan"), "bad_inf": math.inf, "nested": [float("-inf"), 2]}
     clean = sanitize_for_json(dirty)
     assert clean == {"ok": 1.5, "bad_nan": None, "bad_inf": None, "nested": [None, 2]}
+
+
+def test_spcx_reclassified_and_holding_flags_and_point_in_time_slicing():
+    from backend.market_brief.config import DEFAULT_WATCHLIST
+
+    assert len(DEFAULT_WATCHLIST) == 30
+    assert sum(1 for w in DEFAULT_WATCHLIST if w["is_holding"]) == 20
+    assert sum(1 for w in DEFAULT_WATCHLIST if not w["is_holding"]) == 10
+
+    spcx = builders.normalize_watchlist_row(
+        {"tv_symbol": "NASDAQ:SPCX", "yf_ticker": "SPCX", "name": "스페이스X", "asset_type": "STOCK", "sector": "기타"}
+    )
+    assert spcx["sector"] == "우주항공/방산"
+    assert spcx["is_holding"] is True
+
+    crwd = builders.normalize_watchlist_row(
+        {"tv_symbol": "NASDAQ:CRWD", "yf_ticker": "CRWD", "name": "크라우드스트라이크", "asset_type": "STOCK", "sector": "사이버보안"}
+    )
+    assert crwd["is_holding"] is False
+
+    # Point-in-time cutoff: US < target_date, KR <= target_date
+    closes = {
+        "NVDA": _series([100, 102, 105, 110, 120], end="2026-12-04"),
+        "005930.KS": _series([60000, 61000, 62000, 63000, 64000], end="2026-12-04"),
+    }
+    sliced = pipeline.slice_closes_as_of(closes, "2026-12-02")
+    assert sliced["NVDA"].index[-1].strftime("%Y-%m-%d") == "2026-12-01"
+    assert sliced["005930.KS"].index[-1].strftime("%Y-%m-%d") == "2026-12-02"
+

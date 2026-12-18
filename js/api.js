@@ -1,8 +1,8 @@
-// Market Brief v3 — Supabase Data Access Layer (Pagination-Safe & Cached)
-import { DEFAULT_WATCHLIST, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js";
+// Market Brief v4 — Supabase Data Access Layer (Pagination-Safe, Cached & Catalog-Merged)
+import { ARCHIVE_START_DATE, DEFAULT_WATCHLIST, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js";
 import { normalizeWatchlistItem } from "./utils.js";
 
-const PAGE_SIZE = 500; // PostgREST default max is 1000; paginate safely for 3+ years of daily rows
+const PAGE_SIZE = 500;
 
 export class MarketApi {
   constructor() {
@@ -21,7 +21,9 @@ export class MarketApi {
   }
 
   async fetchWatchlist() {
-    if (!this.client) return DEFAULT_WATCHLIST.map(normalizeWatchlistItem);
+    const defaults = DEFAULT_WATCHLIST.map(normalizeWatchlistItem);
+    if (!this.client) return defaults;
+
     const { data, error } = await this.client
       .from("watchlist")
       .select("*")
@@ -29,27 +31,36 @@ export class MarketApi {
       .order("display_order", { ascending: true });
 
     if (error || !Array.isArray(data) || !data.length) {
-      return DEFAULT_WATCHLIST.map(normalizeWatchlistItem);
+      return defaults;
     }
-    return data.map(normalizeWatchlistItem);
+
+    const normalized = data.map(normalizeWatchlistItem);
+    const seen = new Set(normalized.map((w) => w.yf_ticker.toUpperCase()));
+    // DB 동기화 전이라도 신규 테마 관심종목을 시뮬레이터 및 관심목록에서 바로 활용할 수 있도록 병합
+    defaults.forEach((d) => {
+      if (!seen.has(d.yf_ticker.toUpperCase())) {
+        normalized.push(d);
+      }
+    });
+    return normalized;
   }
 
   async fetchMonthlyReports() {
     const map = {};
     if (!this.client) return map;
-    const { data, error } = await this.client.from("monthly_reports").select("*");
+    const startMonth = ARCHIVE_START_DATE.slice(0, 7);
+    const { data, error } = await this.client
+      .from("monthly_reports")
+      .select("*")
+      .gte("month_key", startMonth);
     if (!error && Array.isArray(data)) {
       data.forEach((m) => {
-        if (m.month_key) map[m.month_key] = m;
+        if (m.month_key && m.month_key >= startMonth) map[m.month_key] = m;
       });
     }
     return map;
   }
 
-  /**
-   * Paginate through all `daily_briefings` dates + macro_data so 2–3+ years (~750–1200 rows)
-   * never get silently truncated at PostgREST's 1,000-row limit.
-   */
   async fetchArchiveIndex() {
     if (!this.client) throw new Error("Supabase client not initialized");
     const allRows = [];
@@ -59,6 +70,7 @@ export class MarketApi {
       const { data, error } = await this.client
         .from("daily_briefings")
         .select("briefing_date, macro_data")
+        .gte("briefing_date", ARCHIVE_START_DATE)
         .order("briefing_date", { ascending: false })
         .range(from, from + PAGE_SIZE - 1);
 

@@ -1,5 +1,5 @@
 // Market Brief v3 — Daily Briefing View Renderer
-import { DEFAULT_WATCHLIST, MACRO_CATEGORIES } from "../config.js";
+import { DEFAULT_WATCHLIST, HOLDING_TICKER_SET, MACRO_CATEGORIES } from "../config.js";
 import {
   deltaCls,
   esc,
@@ -32,6 +32,7 @@ export function renderDailyBriefing(state, callbacks = {}) {
   renderHeatmapSection(state, {
     onSelectTicker: (ticker) => {
       state.selectedWatchlistTicker = ticker;
+      state.wlHoldingFilter = "all";
       state.wlTypeFilter = "all";
       state.wlSectorFilter = "all";
       state.wlSignalFilter = "all";
@@ -78,13 +79,9 @@ function renderHeroHeader(state, data, isLatest, macroList, summary, callbacks) 
   if (tagsEl) {
     const usTag = summary.us_date_label || "미국 전일 마감 종가 기준";
     const krTag = summary.kr_date_label || "한국 전일 마감 종가 기준";
-    const schemaVer = summary.meta?.schema_version ? `v${summary.meta.schema_version}` : "";
     tagsEl.innerHTML = `
       <span class="px-2.5 py-0.5 rounded-full font-medium bg-blue-500/15 text-blue-400 border border-blue-500/30">${esc(usTag)}</span>
       <span class="px-2.5 py-0.5 rounded-full font-medium subtle-box text-sub">${esc(krTag)}</span>
-      <span class="px-2.5 py-0.5 rounded-full font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-        ${state.isSampleMode ? "미리보기 모드" : `Supabase LIVE ${esc(schemaVer)}`}
-      </span>
     `;
   }
   if (headEl) headEl.textContent = summary.headline || "";
@@ -100,12 +97,12 @@ function renderHeroHeader(state, data, isLatest, macroList, summary, callbacks) 
   if (prevBtn) {
     prevBtn.disabled = !hasOlder;
     prevBtn.classList.toggle("opacity-40", !hasOlder);
-    prevBtn.title = hasOlder ? `이전일 (${state.availableDates[idx + 1]}) [←]` : "가장 오래된 브리핑입니다";
+    prevBtn.title = hasOlder ? `이전일 (${state.availableDates[idx + 1]})` : "가장 오래된 브리핑입니다";
   }
   if (nextBtn) {
     nextBtn.disabled = !hasNewer;
     nextBtn.classList.toggle("opacity-40", !hasNewer);
-    nextBtn.title = hasNewer ? `다음일 (${state.availableDates[idx - 1]}) [→]` : "최신 브리핑입니다";
+    nextBtn.title = hasNewer ? `다음일 (${state.availableDates[idx - 1]})` : "최신 브리핑입니다";
   }
   if (latestBtn) {
     latestBtn.classList.toggle("hidden", isLatest);
@@ -125,7 +122,7 @@ function renderHeroHeader(state, data, isLatest, macroList, summary, callbacks) 
 
   const fxCalcBtn = document.getElementById("hero-fx-calc-btn");
   if (fxCalcBtn && callbacks.onOpenTools) {
-    fxCalcBtn.onclick = () => callbacks.onOpenTools({ tab: "rebalance" });
+    fxCalcBtn.onclick = () => callbacks.onOpenTools({ tab: "portfolio" });
   }
 }
 
@@ -402,13 +399,17 @@ function renderKeyMoversSection(km, onSelectTicker) {
     const p = Number(m.change_pct || 0);
     const pText = m.delta_text || fmtPct(p);
     const cls = isUp ? "text-up" : "text-down";
+    const tkUp = String(m.ticker || "").toUpperCase();
+    const isHolding = HOLDING_TICKER_SET.has(tkUp) || HOLDING_TICKER_SET.has(`${tkUp}.KS`);
+    const holdBadge = isHolding ? `<span class="holding-badge ml-1">보유</span>` : "";
     const priceTag = m.price ? `<span class="text-[11px] text-dim font-mono-num ml-1.5">${esc(fmtPrice(m.price, m.currency || (String(m.ticker || "").endsWith(".KS") ? "KRW" : "USD")))}</span>` : "";
     return `
       <div class="p-3 rounded-xl subtle-box hover:border-blue-500/60 cursor-pointer transition space-y-1.5" data-mover-ticker="${esc(m.ticker || "")}">
         <div class="flex items-center justify-between gap-2">
-          <div class="min-w-0">
+          <div class="min-w-0 flex items-center flex-wrap gap-0.5">
             <span class="font-bold text-main text-xs sm:text-sm">${esc(m.name || m.ticker)}</span>
-            ${m.market ? `<span class="text-[11px] text-dim ml-1.5">${esc(m.market)}</span>` : ""}
+            ${holdBadge}
+            ${m.market ? `<span class="text-[11px] text-dim ml-1">${esc(m.market)}</span>` : ""}
             ${priceTag}
           </div>
           <span class="font-mono-num font-extrabold text-xs sm:text-sm shrink-0 ${cls}">${esc(pText)}</span>
@@ -495,6 +496,13 @@ export function renderWatchlistSection(state, comments, callbacks = {}) {
   });
 
   // Render filters
+  const holdingCount = enriched.filter((w) => w.is_holding).length;
+  const watchOnlyCount = enriched.length - holdingCount;
+  const holdingFilters = [
+    { key: "all",      label: `전체 (${enriched.length})` },
+    { key: "holding",  label: `보유 종목 (${holdingCount})` },
+    { key: "watching", label: `신규 관심 (${watchOnlyCount})` }
+  ];
   const types = ["all", ...Array.from(new Set(enriched.map((w) => w.asset_label)))];
   const sectors = ["all", ...Array.from(new Set(enriched.map((w) => w.sector)))];
   const signalFilters = [
@@ -504,6 +512,19 @@ export function renderWatchlistSection(state, comments, callbacks = {}) {
     { key: "drawdown", label: "고점대비 -20%↓" },
     { key: "nearhigh", label: "52주 고점 근접" }
   ];
+
+  const hBox = document.getElementById("wl-holding-filters");
+  if (hBox) {
+    hBox.innerHTML = holdingFilters
+      .map((hf) => `<button type="button" class="filter-pill ${state.wlHoldingFilter === hf.key ? "active-holding" : ""}" data-wl-holding="${hf.key}">${hf.label}</button>`)
+      .join("");
+    hBox.querySelectorAll("[data-wl-holding]").forEach((b) =>
+      b.addEventListener("click", () => {
+        state.wlHoldingFilter = b.getAttribute("data-wl-holding") || "all";
+        renderWatchlistSection(state, comments, callbacks);
+      })
+    );
+  }
 
   const tBox = document.getElementById("wl-type-filters");
   if (tBox) {
@@ -561,6 +582,8 @@ export function renderWatchlistSection(state, comments, callbacks = {}) {
   // Apply filters
   const q = (state.wlSearch || "").trim().toLowerCase();
   let filtered = enriched.filter((w) => {
+    if (state.wlHoldingFilter === "holding" && !w.is_holding) return false;
+    if (state.wlHoldingFilter === "watching" && w.is_holding) return false;
     if (state.wlTypeFilter !== "all" && w.asset_label !== state.wlTypeFilter) return false;
     if (state.wlSectorFilter !== "all" && w.sector !== state.wlSectorFilter) return false;
     if (q && !w.name.toLowerCase().includes(q) && !w.yf_ticker.toLowerCase().includes(q) && !w.sector.toLowerCase().includes(q)) return false;
@@ -602,8 +625,12 @@ export function renderWatchlistSection(state, comments, callbacks = {}) {
           item.change_pct !== null
             ? `<span class="text-[10.5px] font-mono-num ${item.yf_ticker === sel.yf_ticker ? "text-blue-100" : deltaCls(item.change_pct)}">${fmtPct(item.change_pct, 1)}</span>`
             : `<span class="text-[10.5px] opacity-75 font-mono-num">${esc(item.yf_ticker.replace(".KS", ""))}</span>`;
+        const hMark = item.is_holding
+          ? `<span class="w-1.5 h-1.5 rounded-full ${item.yf_ticker === sel.yf_ticker ? "bg-amber-300" : "bg-amber-400"} shrink-0" title="보유 종목"></span>`
+          : "";
         return `
           <button type="button" class="wl-chip ${item.yf_ticker === sel.yf_ticker ? "active" : ""}" data-ticker="${esc(item.yf_ticker)}">
+            ${hMark}
             <span>${esc(item.name)}</span>
             ${pctTag}
           </button>
@@ -710,8 +737,9 @@ export function renderWatchlistSection(state, comments, callbacks = {}) {
       <div class="space-y-2.5">
         <div class="flex items-start justify-between flex-wrap gap-2">
           <div class="space-y-1">
-            <div class="flex items-center flex-wrap gap-2">
+            <div class="flex items-center flex-wrap gap-1.5">
               <span class="font-extrabold text-main text-sm sm:text-base">${esc(sel.name)}</span>
+              ${sel.is_holding ? `<span class="holding-badge">보유</span>` : `<span class="watch-badge">관심</span>`}
               <span class="font-mono-num text-xs text-dim">${esc(sel.yf_ticker)}</span>
               <span class="px-2 py-0.5 rounded subtle-box text-[10.5px] text-sub font-semibold">${esc(sel.asset_label)} · ${esc(sel.sector)}</span>
               ${sel.price !== null ? `<span class="font-mono-num font-extrabold text-sm text-main">${esc(fmtPrice(sel.price, sel.currency))}</span>` : ""}
@@ -721,9 +749,9 @@ export function renderWatchlistSection(state, comments, callbacks = {}) {
           </div>
           <div class="flex items-center flex-wrap gap-1.5">
             ${links}
-            <button type="button" id="wl-open-calc-btn" class="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition">
-              <i class="fa-solid fa-calculator text-[10px]"></i>
-              <span>손익비·물타기 계산</span>
+            <button type="button" id="wl-open-calc-btn" class="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer">
+              <i class="fa-solid fa-sliders text-[10px]"></i>
+              <span>시뮬레이터에 담기</span>
             </button>
           </div>
         </div>
@@ -737,7 +765,7 @@ export function renderWatchlistSection(state, comments, callbacks = {}) {
     `;
 
     document.getElementById("wl-open-calc-btn")?.addEventListener("click", () => {
-      callbacks.onOpenTools?.({ tab: "position", ticker: sel });
+      callbacks.onOpenTools?.({ tab: "portfolio", ticker: sel });
     });
   }
 
@@ -757,11 +785,15 @@ export function renderWatchlistSection(state, comments, callbacks = {}) {
         if (item.rsi14 !== null) miniTech.push(`RSI ${item.rsi14.toFixed(0)}`);
         if (item.dd_52w !== null) miniTech.push(`고점대비 ${item.dd_52w.toFixed(0)}%`);
         if (item.price !== null) miniTech.unshift(fmtPrice(item.price, item.currency));
+        const holdTag = item.is_holding ? `<span class="holding-badge">보유</span>` : `<span class="watch-badge">관심</span>`;
 
         return `
           <div class="wl-card p-3 rounded-xl subtle-box hover:border-blue-500 cursor-pointer transition space-y-1.5 ${activeRing}" data-ticker="${esc(item.yf_ticker)}">
             <div class="flex items-center justify-between gap-2">
-              <span class="font-bold text-xs text-main truncate">${esc(item.name)}</span>
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="font-bold text-xs text-main truncate">${esc(item.name)}</span>
+                ${holdTag}
+              </div>
               ${rightBadge}
             </div>
             <div class="flex items-center justify-between gap-2">
@@ -847,7 +879,7 @@ function renderKrxSmartChart(container, item) {
     )
     .join("");
 
-  let chartSvg = `<div class="text-xs text-dim py-10 text-center">신규 자동 브리핑(v3) 실행 시 최근 3개월 종가 추이 차트가 자동으로 그려집니다.</div>`;
+  let chartSvg = `<div class="text-xs text-dim py-10 text-center">최근 3개월 종가 추이 데이터가 준비되면 차트가 자동으로 표시됩니다.</div>`;
   if (vals.length >= 2) {
     const W = 760;
     const H = 200;

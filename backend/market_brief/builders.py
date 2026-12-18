@@ -4,7 +4,7 @@ from __future__ import annotations
 import pandas as pd
 
 from . import analytics as an
-from .config import MACRO_TICKERS, SECTOR_ETFS, SPARKLINE_DAYS
+from .config import HOLDING_TICKERS, MACRO_TICKERS, SECTOR_ETFS, SECTOR_OVERRIDES, SPARKLINE_DAYS
 
 
 # ---------------------------------------------------------------- 공통 포맷
@@ -77,6 +77,11 @@ def normalize_watchlist_row(row: dict) -> dict:
     market = "KR" if tv.startswith("KRX:") or ticker.endswith((".KS", ".KQ")) else "US"
     raw_type = str(row.get("asset_type") or "STOCK").strip()
     asset_type = _ASSET_ALIASES.get(raw_type, raw_type.upper() if raw_type.upper() in ("STOCK", "ETF") else "STOCK")
+    raw_sector = (row.get("sector") or "기타").strip() or "기타"
+    sector = SECTOR_OVERRIDES.get(ticker.upper(), raw_sector) if raw_sector == "기타" else raw_sector
+    is_holding = row.get("is_holding")
+    if is_holding is None:
+        is_holding = ticker.upper() in HOLDING_TICKERS
     return {
         "ticker": ticker,
         "tv_symbol": tv,
@@ -85,7 +90,8 @@ def normalize_watchlist_row(row: dict) -> dict:
         "currency": "KRW" if market == "KR" else "USD",
         "asset_type": asset_type,
         "asset_label": ASSET_LABELS.get((asset_type, market), asset_type),
-        "sector": (row.get("sector") or "기타").strip() or "기타",
+        "sector": sector,
+        "is_holding": bool(is_holding),
     }
 
 
@@ -158,7 +164,7 @@ def build_heatmap(sector_map: list[dict], wl_items: list[dict], date_str: str, u
             continue
         groups.setdefault(w["sector"], []).append({
             "ticker": w["ticker"], "name": w["name"], "market": w["market"], "currency": w["currency"],
-            "price": w.get("price"), "change_pct": w["change_pct"],
+            "price": w.get("price"), "change_pct": w["change_pct"], "is_holding": w.get("is_holding", False),
         })
     wl_groups = []
     for sector, tiles in groups.items():

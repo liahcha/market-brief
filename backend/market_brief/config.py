@@ -10,6 +10,9 @@ from datetime import datetime, timedelta, timezone
 
 KST = timezone(timedelta(hours=9))
 
+# 서비스 아카이브 시작일 (2026년 11월 1일부터 정식 일간 운영)
+ARCHIVE_START_DATE = "2026-11-01"
+
 
 @dataclass(frozen=True)
 class MacroTicker:
@@ -62,29 +65,44 @@ SECTOR_ETFS: list[SectorEtf] = [
     SectorEtf("XLB", "소재", "Materials", 1.9),
 ]
 
-# Supabase watchlist 테이블을 읽지 못할 때(로컬 dry-run 등) 사용하는 기본 관심종목
+# 보유 20종목 + 신규 테마 관심 10종목 (총 30종목)
 DEFAULT_WATCHLIST: list[dict] = [
-    {"tv_symbol": "NASDAQ:NVDA", "yf_ticker": "NVDA", "name": "엔비디아", "asset_type": "STOCK", "sector": "AI/반도체"},
-    {"tv_symbol": "NASDAQ:GOOGL", "yf_ticker": "GOOGL", "name": "알파벳 A", "asset_type": "STOCK", "sector": "빅테크"},
-    {"tv_symbol": "NASDAQ:ASML", "yf_ticker": "ASML", "name": "ASML", "asset_type": "STOCK", "sector": "AI/반도체"},
-    {"tv_symbol": "NASDAQ:MSFT", "yf_ticker": "MSFT", "name": "마이크로소프트", "asset_type": "STOCK", "sector": "빅테크"},
-    {"tv_symbol": "NASDAQ:TSLA", "yf_ticker": "TSLA", "name": "테슬라", "asset_type": "STOCK", "sector": "로보틱스"},
-    {"tv_symbol": "NASDAQ:AMZN", "yf_ticker": "AMZN", "name": "아마존닷컴", "asset_type": "STOCK", "sector": "빅테크"},
-    {"tv_symbol": "NASDAQ:SPCX", "yf_ticker": "SPCX", "name": "스페이스X", "asset_type": "STOCK", "sector": "기타"},
-    {"tv_symbol": "NASDAQ:PLTR", "yf_ticker": "PLTR", "name": "팔란티어 테크", "asset_type": "STOCK", "sector": "AI/반도체"},
-    {"tv_symbol": "NYSE:UNH", "yf_ticker": "UNH", "name": "유나이티드 헬스 그룹", "asset_type": "STOCK", "sector": "헬스케어/금융"},
-    {"tv_symbol": "NYSE:BAC", "yf_ticker": "BAC", "name": "뱅크오브아메리카", "asset_type": "STOCK", "sector": "헬스케어/금융"},
-    {"tv_symbol": "NYSE:O", "yf_ticker": "O", "name": "리얼티인컴", "asset_type": "STOCK", "sector": "배당/인컴"},
-    {"tv_symbol": "AMEX:SCHD", "yf_ticker": "SCHD", "name": "SCHD", "asset_type": "ETF", "sector": "배당/인컴"},
-    {"tv_symbol": "NYSE:KO", "yf_ticker": "KO", "name": "코카콜라", "asset_type": "STOCK", "sector": "배당/인컴"},
-    {"tv_symbol": "NASDAQ:JEPQ", "yf_ticker": "JEPQ", "name": "JEPQ", "asset_type": "ETF", "sector": "배당/인컴"},
-    {"tv_symbol": "KRX:000660", "yf_ticker": "000660.KS", "name": "SK하이닉스", "asset_type": "STOCK", "sector": "AI/반도체"},
-    {"tv_symbol": "KRX:005930", "yf_ticker": "005930.KS", "name": "삼성전자", "asset_type": "STOCK", "sector": "AI/반도체"},
-    {"tv_symbol": "KRX:379800", "yf_ticker": "379800.KS", "name": "KODEX 미국S&P500", "asset_type": "ETF", "sector": "지수/인덱스"},
-    {"tv_symbol": "KRX:379810", "yf_ticker": "379810.KS", "name": "KODEX 미국나스닥100", "asset_type": "ETF", "sector": "지수/인덱스"},
-    {"tv_symbol": "KRX:411060", "yf_ticker": "411060.KS", "name": "ACE KRX금현물", "asset_type": "ETF", "sector": "안전자산"},
-    {"tv_symbol": "KRX:489250", "yf_ticker": "489250.KS", "name": "KODEX 미국배당다우존스", "asset_type": "ETF", "sector": "배당/인컴"},
+    # --- 보유 종목 (20개) ---
+    {"tv_symbol": "NASDAQ:NVDA",  "yf_ticker": "NVDA",      "name": "엔비디아",              "asset_type": "STOCK", "sector": "AI/반도체",     "is_holding": True,  "display_order": 1},
+    {"tv_symbol": "NASDAQ:GOOGL", "yf_ticker": "GOOGL",     "name": "알파벳 A",              "asset_type": "STOCK", "sector": "빅테크",        "is_holding": True,  "display_order": 2},
+    {"tv_symbol": "NASDAQ:ASML",  "yf_ticker": "ASML",      "name": "ASML",                  "asset_type": "STOCK", "sector": "AI/반도체",     "is_holding": True,  "display_order": 3},
+    {"tv_symbol": "NASDAQ:MSFT",  "yf_ticker": "MSFT",      "name": "마이크로소프트",        "asset_type": "STOCK", "sector": "빅테크",        "is_holding": True,  "display_order": 4},
+    {"tv_symbol": "NASDAQ:TSLA",  "yf_ticker": "TSLA",      "name": "테슬라",                "asset_type": "STOCK", "sector": "로보틱스",      "is_holding": True,  "display_order": 5},
+    {"tv_symbol": "NASDAQ:AMZN",  "yf_ticker": "AMZN",      "name": "아마존닷컴",            "asset_type": "STOCK", "sector": "빅테크",        "is_holding": True,  "display_order": 6},
+    {"tv_symbol": "NASDAQ:SPCX",  "yf_ticker": "SPCX",      "name": "스페이스X",             "asset_type": "STOCK", "sector": "우주항공/방산", "is_holding": True,  "display_order": 7},
+    {"tv_symbol": "NASDAQ:PLTR",  "yf_ticker": "PLTR",      "name": "팔란티어 테크",         "asset_type": "STOCK", "sector": "AI/반도체",     "is_holding": True,  "display_order": 8},
+    {"tv_symbol": "NYSE:UNH",     "yf_ticker": "UNH",       "name": "유나이티드 헬스 그룹",  "asset_type": "STOCK", "sector": "헬스케어/금융", "is_holding": True,  "display_order": 9},
+    {"tv_symbol": "NYSE:BAC",     "yf_ticker": "BAC",       "name": "뱅크오브아메리카",      "asset_type": "STOCK", "sector": "헬스케어/금융", "is_holding": True,  "display_order": 10},
+    {"tv_symbol": "NYSE:O",       "yf_ticker": "O",         "name": "리얼티인컴",            "asset_type": "STOCK", "sector": "배당/인컴",     "is_holding": True,  "display_order": 11},
+    {"tv_symbol": "AMEX:SCHD",    "yf_ticker": "SCHD",      "name": "SCHD",                  "asset_type": "ETF",   "sector": "배당/인컴",     "is_holding": True,  "display_order": 12},
+    {"tv_symbol": "NYSE:KO",      "yf_ticker": "KO",        "name": "코카콜라",              "asset_type": "STOCK", "sector": "배당/인컴",     "is_holding": True,  "display_order": 13},
+    {"tv_symbol": "NASDAQ:JEPQ",  "yf_ticker": "JEPQ",      "name": "JEPQ",                  "asset_type": "ETF",   "sector": "배당/인컴",     "is_holding": True,  "display_order": 14},
+    {"tv_symbol": "KRX:000660",   "yf_ticker": "000660.KS", "name": "SK하이닉스",            "asset_type": "STOCK", "sector": "AI/반도체",     "is_holding": True,  "display_order": 15},
+    {"tv_symbol": "KRX:005930",   "yf_ticker": "005930.KS", "name": "삼성전자",              "asset_type": "STOCK", "sector": "AI/반도체",     "is_holding": True,  "display_order": 16},
+    {"tv_symbol": "KRX:379800",   "yf_ticker": "379800.KS", "name": "KODEX 미국S&P500",      "asset_type": "ETF",   "sector": "지수/인덱스",   "is_holding": True,  "display_order": 17},
+    {"tv_symbol": "KRX:379810",   "yf_ticker": "379810.KS", "name": "KODEX 미국나스닥100",   "asset_type": "ETF",   "sector": "지수/인덱스",   "is_holding": True,  "display_order": 18},
+    {"tv_symbol": "KRX:411060",   "yf_ticker": "411060.KS", "name": "ACE KRX금현물",         "asset_type": "ETF",   "sector": "안전자산",      "is_holding": True,  "display_order": 19},
+    {"tv_symbol": "KRX:489250",   "yf_ticker": "489250.KS", "name": "KODEX 미국배당다우존스", "asset_type": "ETF",  "sector": "배당/인컴",     "is_holding": True,  "display_order": 20},
+    # --- 신규 미래 테마 관심종목 (10개) ---
+    {"tv_symbol": "NASDAQ:CRWD",  "yf_ticker": "CRWD",      "name": "크라우드스트라이크",    "asset_type": "STOCK", "sector": "사이버보안",    "is_holding": False, "display_order": 21},
+    {"tv_symbol": "NASDAQ:PANW",  "yf_ticker": "PANW",      "name": "팔로알토 네트웍스",     "asset_type": "STOCK", "sector": "사이버보안",    "is_holding": False, "display_order": 22},
+    {"tv_symbol": "NYSE:LLY",     "yf_ticker": "LLY",       "name": "일라이 릴리",           "asset_type": "STOCK", "sector": "바이오/치매·암", "is_holding": False, "display_order": 23},
+    {"tv_symbol": "NYSE:MRK",     "yf_ticker": "MRK",       "name": "머크 (암정복·키트루다)", "asset_type": "STOCK", "sector": "바이오/치매·암", "is_holding": False, "display_order": 24},
+    {"tv_symbol": "NYSE:IONQ",    "yf_ticker": "IONQ",      "name": "아이온큐",              "asset_type": "STOCK", "sector": "양자컴퓨팅",    "is_holding": False, "display_order": 25},
+    {"tv_symbol": "NASDAQ:RGTI",  "yf_ticker": "RGTI",      "name": "리게티 컴퓨팅",         "asset_type": "STOCK", "sector": "양자컴퓨팅",    "is_holding": False, "display_order": 26},
+    {"tv_symbol": "NASDAQ:CEG",   "yf_ticker": "CEG",       "name": "컨스텔레이션 에너지",   "asset_type": "STOCK", "sector": "전력/SMR",      "is_holding": False, "display_order": 27},
+    {"tv_symbol": "NYSE:ETN",     "yf_ticker": "ETN",       "name": "이튼 (전력그리드)",     "asset_type": "STOCK", "sector": "전력/SMR",      "is_holding": False, "display_order": 28},
+    {"tv_symbol": "NYSE:SMR",     "yf_ticker": "SMR",       "name": "뉴스케일 파워 (SMR)",   "asset_type": "STOCK", "sector": "전력/SMR",      "is_holding": False, "display_order": 29},
+    {"tv_symbol": "NYSE:OKLO",    "yf_ticker": "OKLO",      "name": "오클로 (차세대 SMR)",   "asset_type": "STOCK", "sector": "전력/SMR",      "is_holding": False, "display_order": 30},
 ]
+
+HOLDING_TICKERS: set[str] = {w["yf_ticker"].upper() for w in DEFAULT_WATCHLIST if w.get("is_holding")}
+SECTOR_OVERRIDES: dict[str, str] = {"SPCX": "우주항공/방산"}
 
 # 공식 기본 모델 목록. GitHub Variables/Secrets 의 GEMINI_MODELS(쉼표 구분)로 코드 수정 없이 교체 가능.
 DEFAULT_GEMINI_MODELS = [

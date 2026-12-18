@@ -6,6 +6,8 @@ import logging
 import sys
 from datetime import timedelta
 
+import pandas as pd
+
 from . import SCHEMA_VERSION, ai, analytics as an, builders, market_data
 from .config import (
     CORRELATION_DAYS,
@@ -92,41 +94,72 @@ def merge_calendar_events(
     return events[:12]
 
 
+def slice_closes_as_of(closes: dict[str, pd.Series], target_date: str) -> dict[str, pd.Series]:
+    """기준일(KST 오전 브리핑) 시점의 종가만 남기도록 시계열을 절단 (과거 백필 시 미래 데이터 누수 방지).
+
+    - 미국/글로벌 심볼: KST 오전 기준 전일 마감 (< target_date)
+    - 한국 심볼(.KS/.KQ/^KS11/^KQ11) 및 환율(KRW=X): 기준일 당일까지 (<= target_date)
+    """
+    cutoff = pd.Timestamp(target_date)
+    kr_syms = {"^KS11", "^KQ11", "KRW=X"}
+    sliced: dict[str, pd.Series] = {}
+    for sym, s in closes.items():
+        if s is None or s.empty:
+            continue
+        is_kr_or_fx = sym in kr_syms or sym.endswith((".KS", ".KQ"))
+        sub = s[s.index <= cutoff] if is_kr_or_fx else s[s.index < cutoff]
+        if len(sub) >= 2:
+            sliced[sym] = sub
+    return sliced
+
+
 def run_pipeline(
     *,
     target_date: str | None = None,
     dry_run: bool = False,
     use_ai: bool = True,
     output_path: str | None = None,
+    preloaded_closes: dict[str, pd.Series] | None = None,
+    preloaded_watchlist: list[dict] | None = None,
+    skip_monthly_sync: bool = False,
+    skip_external_extras: bool = False,
 ) -> dict:
     settings = load_settings(target_date)
     log.info("=== Market Brief 파이프라인 v%d 시작 (기준일: %s, dry_run=%s) ===",
              SCHEMA_VERSION, settings.target_date, dry_run)
 
     store = SupabaseStore(settings.supabase_url, settings.supabase_key) if settings.has_supabase else None
-    watchlist_rows = store.fetch_watchlist() if store else list(DEFAULT_WATCHLIST)
+    watchlist_rows = (
+        list(preloaded_watchlist)
+        if preloaded_watchlist is not None
+        else (store.fetch_watchlist() if store else list(DEFAULT_WATCHLIST))
+    )
     log.info("관심종목 %d개 로드 완료", len(watchlist_rows))
 
-    # 1. 모든 심볼 한 번에 수집 (매크로 + S&P 500 11대 섹터 ETF + 관심종목)
+    # 1. 모든 심볼 수집 (또는 사전 다운로드된 시계열을 기준일 시점으로 슬라이싱)
     macro_syms = [t.symbol for t in MACRO_TICKERS]
     sector_syms = [e.symbol for e in SECTOR_ETFS]
     wl_syms = [r.get("yf_ticker", "") for r in watchlist_rows]
     all_syms = list(dict.fromkeys(macro_syms + sector_syms + wl_syms))
 
-    closes = market_data.download_closes(all_syms, period=HISTORY_PERIOD)
-    log.info("시세 수집 완료: %d / %d 심볼", len(closes), len(all_syms))
+    raw_closes = preloaded_closes if preloaded_closes is not None else market_data.download_closes(all_syms, period=HISTORY_PERIOD)
+    closes = slice_closes_as_of(raw_closes, settings.target_date)
+    log.info("시세 준비 완료: %d / %d 심볼 (기준일 %s)", len(closes), len(all_syms), settings.target_date)
 
     # 2. 지표 및 분석 계산
     macro_data = builders.build_macro_items(closes)
     sector_map = builders.build_sector_map(closes)
-    event_syms = [
-        r.get("yf_ticker", "")
-        for r in watchlist_rows
-        if r.get("yf_ticker")
-        and not str(r.get("yf_ticker")).endswith((".KS", ".KQ"))
-        and str(r.get("asset_type", "")).upper() != "ETF"
-    ]
-    wl_events = market_data.fetch_events(event_syms)
+    if skip_external_extras:
+        wl_events = {}
+    else:
+        event_syms = [
+            r.get("yf_ticker", "")
+            for r in watchlist_rows
+            if r.get("yf_ticker")
+            and not str(r.get("yf_ticker")).endswith((".KS", ".KQ"))
+            and str(r.get("asset_type", "")).upper() != "ETF"
+        ]
+        wl_events = market_data.fetch_events(event_syms)
     wl_items = builders.build_watchlist_items(watchlist_rows, closes, wl_events)
     movers = builders.pick_movers(wl_items, n=4)
 
@@ -143,13 +176,13 @@ def run_pipeline(
         sector_closes=sector_closes,
     )
 
-    # 주요 관심종목 + 대표 지수 90일 상관관계 매트릭스 (상위 12개)
+    # 주요 관심종목 + 대표 지수 90일 상관관계 매트릭스 (상위 16개 — 보유 + 신규 테마 포함)
     corr_candidates: dict[str, object] = {}
     for sym, label in [("^GSPC", "S&P500"), ("^KS11", "KOSPI"), ("KRW=X", "USD/KRW"), ("GC=F", "GOLD")]:
         if sym in closes:
             corr_candidates[label] = closes[sym]
     for w in wl_items:
-        if len(corr_candidates) >= 12:
+        if len(corr_candidates) >= 16:
             break
         if w["ticker"] in closes and w["ticker"] not in corr_candidates:
             corr_candidates[w["ticker"].replace(".KS", "")] = closes[w["ticker"]]
@@ -157,9 +190,12 @@ def run_pipeline(
 
     heatmap_data = builders.build_heatmap(sector_map, wl_items, settings.target_date, us_close_date)
 
-    # 3. 검증된 실제 뉴스 URL 수집 (AI 환각 방지)
-    news_seed = ["^GSPC", "^IXIC"] + [m["ticker"] for m in movers["gainers"][:2] + movers["losers"][:1]]
-    verified_news = market_data.fetch_news(news_seed, limit=6)
+    # 3. 검증된 실제 뉴스 URL 수집 (과거 백필 시 생략)
+    if skip_external_extras:
+        verified_news = []
+    else:
+        news_seed = ["^GSPC", "^IXIC"] + [m["ticker"] for m in movers["gainers"][:2] + movers["losers"][:1]]
+        verified_news = market_data.fetch_news(news_seed, limit=6)
 
     # 4. AI 요약 생성 (실패 시 규칙 기반 폴백)
     ai_model_used = "rule-fallback"
@@ -248,7 +284,8 @@ def run_pipeline(
             raise RuntimeError("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 환경변수가 필요합니다.")
         store.upsert_briefing(payload)
         log.info("[%s] daily_briefings v%d 적재 완료 (AI=%s)", settings.target_date, SCHEMA_VERSION, ai_model_used)
-        store.sync_monthly_report(settings.target_date)
+        if not skip_monthly_sync:
+            store.sync_monthly_report(settings.target_date)
 
     return payload
 

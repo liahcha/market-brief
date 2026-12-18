@@ -1,4 +1,4 @@
-// Market Brief v3 — Main Application Controller
+// Market Brief v4 — Main Application Controller & PWA Lifecycle
 import { MarketApi } from "./api.js";
 import { renderDailyBriefing, renderWatchlistChart, renderWatchlistSection } from "./components/briefing.js";
 import { renderHeatmapSection, renderTradingViewHeatmap } from "./components/heatmap.js";
@@ -19,11 +19,12 @@ const state = {
   currentView: "daily",   // "daily" | "monthly"
   currentMonthKey: null,
   monthlyChartIndicator: "sp500",
-  heatmapMode: "sectors", // "sectors" | "watchlist" | "live"
+  heatmapMode: "sectors", // "sectors" | "live"
   heatmapPeriod: "change_pct",
   macroCategory: "전체",
   calendarKind: "all",
   watchlist: DEFAULT_WATCHLIST.map(normalizeWatchlistItem),
+  wlHoldingFilter: "all",
   wlTypeFilter: "all",
   wlSectorFilter: "all",
   wlSignalFilter: "all",
@@ -36,6 +37,7 @@ const state = {
 };
 
 const tools = new InvestmentToolsController(state);
+let deferredInstallPrompt = null;
 
 function getFallbackBriefing() {
   const el = document.getElementById("fallbackBriefingJson");
@@ -48,11 +50,61 @@ function getFallbackBriefing() {
 }
 
 // ---------------------------------------------------------
+// PWA Registration & Mobile Install Helper
+// ---------------------------------------------------------
+function initPwaInstall() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  const isStandalone =
+    window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if (isStandalone) return;
+
+  const installBtn = document.getElementById("pwa-install-btn");
+  const iosModal = document.getElementById("ios-install-modal");
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    installBtn?.classList.remove("hidden");
+  });
+
+  if (isIos) {
+    installBtn?.classList.remove("hidden");
+  }
+
+  installBtn?.addEventListener("click", async () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice.outcome === "accepted") {
+        installBtn.classList.add("hidden");
+      }
+      deferredInstallPrompt = null;
+    } else if (isIos && iosModal) {
+      iosModal.classList.remove("hidden");
+    }
+  });
+
+  document.getElementById("close-ios-install-modal")?.addEventListener("click", () => {
+    iosModal?.classList.add("hidden");
+  });
+  iosModal?.addEventListener("click", (e) => {
+    if (e.target === iosModal) iosModal.classList.add("hidden");
+  });
+}
+
+// ---------------------------------------------------------
 // Preferences & Status UI
 // ---------------------------------------------------------
 function applyPreferences() {
   document.documentElement.setAttribute("data-theme", state.theme);
   document.documentElement.setAttribute("data-market-color", state.marketColor);
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", state.theme === "dark" ? "#090d16" : "#ffffff");
 
   const icon = document.getElementById("theme-icon");
   if (icon) icon.className = state.theme === "dark" ? "fa-solid fa-sun text-xs" : "fa-solid fa-moon text-xs";
@@ -69,7 +121,7 @@ function setStatusBadge(type, text) {
     sample: "bg-amber-500/15 text-amber-400 border-amber-500/35",
     loading: "bg-slate-800 text-slate-300 border-slate-700"
   };
-  el.className = `text-[11px] font-bold px-2.5 py-1 rounded-full border ${styles[type] || styles.loading}`;
+  el.className = `hidden sm:inline-block text-[11px] font-bold px-2.5 py-1 rounded-full border ${styles[type] || styles.loading}`;
   el.textContent = text;
 }
 
@@ -86,6 +138,11 @@ function hideNotice() {
   document.getElementById("notice-banner")?.classList.add("hidden");
 }
 
+function openMobileSidebar() {
+  document.getElementById("archive-sidebar")?.classList.remove("-translate-x-full");
+  document.getElementById("sidebar-backdrop")?.classList.remove("hidden");
+}
+
 function closeMobileSidebar() {
   document.getElementById("archive-sidebar")?.classList.add("-translate-x-full");
   document.getElementById("sidebar-backdrop")?.classList.add("hidden");
@@ -99,8 +156,12 @@ function switchPage(page, { skipHash = false } = {}) {
   document.querySelectorAll(".nav-tab").forEach((t) => {
     const active = t.getAttribute("data-page") === page;
     t.className = active
-      ? "nav-tab px-3 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white flex items-center gap-1.5 cursor-pointer"
-      : "nav-tab px-3 py-1 rounded-md text-xs font-semibold text-dim hover:text-main flex items-center gap-1.5 cursor-pointer";
+      ? "nav-tab px-3 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+      : "nav-tab px-3 py-1 rounded-md text-xs font-semibold text-dim hover:text-main flex items-center gap-1.5 cursor-pointer whitespace-nowrap";
+  });
+
+  document.querySelectorAll(".mobile-nav-btn[data-page]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-page") === page);
   });
 
   document.getElementById("page-briefing")?.classList.toggle("hidden", page !== "briefing");
@@ -109,11 +170,12 @@ function switchPage(page, { skipHash = false } = {}) {
 
   if (page === "tools") {
     tools.render();
-    if (!skipHash) history.replaceState(null, "", `#tools=${encodeURIComponent(tools.data.activeTab)}`);
+    if (!skipHash) history.replaceState(null, "", `#sim=${encodeURIComponent(tools.data.activeTab)}`);
   } else if (page === "briefing" && !skipHash && state.currentDate) {
-    const h = state.currentView === "monthly" && state.currentMonthKey
-      ? `#month=${encodeURIComponent(state.currentMonthKey)}`
-      : `#date=${encodeURIComponent(state.currentDate)}`;
+    const h =
+      state.currentView === "monthly" && state.currentMonthKey
+        ? `#month=${encodeURIComponent(state.currentMonthKey)}`
+        : `#date=${encodeURIComponent(state.currentDate)}`;
     history.replaceState(null, "", h);
   }
 }
@@ -150,11 +212,11 @@ function openMonthlyReport(monthKey) {
 // Data Loading
 // ---------------------------------------------------------
 async function bootstrapData({ forceRefresh = false } = {}) {
-  setStatusBadge("loading", "DB 조회 중...");
+  setStatusBadge("loading", "불러오는 중...");
   if (forceRefresh) api.clearCache();
 
   if (!api.init()) {
-    activateFallback("Supabase SDK 로드에 실패하여 내장 미리보기를 표시합니다.");
+    activateFallback("네트워크 연결 상태를 확인해 주세요. 오프라인 미리보기를 표시합니다.");
     return;
   }
 
@@ -174,34 +236,33 @@ async function bootstrapData({ forceRefresh = false } = {}) {
     state.allMacroByDate = archive.allMacroByDate;
 
     if (!state.availableDates.length) {
-      activateFallback("Supabase 연결은 정상이나 <code>daily_briefings</code> 테이블에 데이터가 없어 미리보기를 표시합니다.");
+      activateFallback("등록된 시황 데이터가 없어 미리보기를 표시합니다.");
       return;
     }
 
     state.isSampleMode = false;
-    setStatusBadge("live", `LIVE DB (${state.availableDates.length}일)`);
+    setStatusBadge("live", `실시간 · ${state.availableDates.length}일`);
     hideNotice();
 
     renderArchiveSidebar(state.availableDates);
 
-    // Honor URL hash if present (#date=YYYY-MM-DD, #month=YYYY-MM, #tools=position)
     const hash = location.hash.replace(/^#/, "");
     const params = new URLSearchParams(hash);
     const hashDate = params.get("date");
     const hashMonth = params.get("month");
-    const hashTools = params.get("tools");
+    const hashSim = params.get("sim") || params.get("tools");
 
     const initialDate = hashDate && state.availableDates.includes(hashDate) ? hashDate : state.availableDates[0];
     await loadBriefingByDate(initialDate, { scrollTop: false });
 
     if (hashMonth && state.availableDates.some((d) => d.startsWith(hashMonth))) {
       openMonthlyReport(hashMonth);
-    } else if (hashTools) {
-      openToolsPage({ tab: hashTools });
+    } else if (hashSim) {
+      openToolsPage({ tab: hashSim === "rebalance" ? "portfolio" : hashSim });
     }
   } catch (err) {
-    console.error("Supabase bootstrap error:", err);
-    activateFallback(`수파베이스 조회 오류로 내장 미리보기를 표시합니다. (${esc(err.message || err)})`);
+    console.error("Data load error:", err);
+    activateFallback(`시황 데이터를 불러오는 중 오류가 발생했습니다. (${esc(err.message || err)})`);
   }
 }
 
@@ -214,7 +275,7 @@ function activateFallback(msgHtml) {
     state.currentDate = fb.briefing_date;
     state.currentBriefing = fb;
   }
-  setStatusBadge("sample", "미리보기 모드");
+  setStatusBadge("sample", "미리보기");
   showNotice(msgHtml);
   renderArchiveSidebar(state.availableDates);
   if (fb) {
@@ -235,7 +296,7 @@ async function loadBriefingByDate(dateStr, { scrollTop = true } = {}) {
     const data = await api.fetchBriefingByDate(dateStr);
     state.currentDate = dateStr;
     state.currentBriefing = data;
-    state.heatmapMode = "sectors"; // Always open with fixed Daily Sector Map
+    state.heatmapMode = "sectors";
     highlightSidebar();
     renderDailyBriefing(state, { onOpenTools: openToolsPage });
     closeMobileSidebar();
@@ -243,12 +304,12 @@ async function loadBriefingByDate(dateStr, { scrollTop = true } = {}) {
     if (scrollTop) window.scrollTo({ top: 0, behavior: "smooth" });
   } catch (err) {
     console.error("Date load failed:", err);
-    showNotice(`날짜(${esc(dateStr)}) 데이터 조회 실패: ${esc(err.message || err)}`);
+    showNotice(`날짜(${esc(dateStr)}) 데이터를 불러오지 못했습니다.`);
   }
 }
 
 // ---------------------------------------------------------
-// Year -> Month -> Day Archive Sidebar (Scales to 3+ years)
+// Year -> Month -> Day Archive Sidebar
 // ---------------------------------------------------------
 function renderArchiveSidebar(dates, filterText = "") {
   const tree = document.getElementById("archive-tree");
@@ -257,14 +318,13 @@ function renderArchiveSidebar(dates, filterText = "") {
 
   const q = filterText.trim();
   const filtered = q ? dates.filter((d) => d.includes(q)) : dates;
-  if (countEl) countEl.textContent = `${filtered.length} Days`;
+  if (countEl) countEl.textContent = `${filtered.length}일`;
 
   if (!filtered.length) {
     tree.innerHTML = `<div class="text-center text-xs text-dim py-6">일치하는 브리핑이 없습니다.</div>`;
     return;
   }
 
-  // Group: year -> month -> dates[]
   const byYear = new Map();
   filtered.forEach((d) => {
     const y = d.slice(0, 4);
@@ -307,7 +367,7 @@ function renderArchiveSidebar(dates, filterText = "") {
                   ${
                     isToday
                       ? `<span class="px-1.5 py-0.2 rounded bg-blue-500 text-[9.5px] text-white font-bold">최신</span>`
-                      : `<span class="text-[9.5px] text-dim font-mono-num">Hist</span>`
+                      : ``
                   }
                 </button>
               `;
@@ -317,7 +377,7 @@ function renderArchiveSidebar(dates, filterText = "") {
           return `
             <div class="month-box ${collapsed}" id="monthGroupBox_${esc(ym)}" data-month="${esc(ym)}">
               <div class="flex items-center justify-between gap-1">
-                <button type="button" class="month-select-btn flex-1 flex items-center gap-2 text-left py-1 px-1.5 rounded-lg hover:bg-blue-500/15 transition cursor-pointer" data-month="${esc(ym)}" title="${esc(year)}년 ${Number(m)}월 월간 매크로 비교 리포트 열기">
+                <button type="button" class="month-select-btn flex-1 flex items-center gap-2 text-left py-1 px-1.5 rounded-lg hover:bg-blue-500/15 transition cursor-pointer" data-month="${esc(ym)}" title="${esc(year)}년 ${Number(m)}월 월간 비교 보기">
                   <i class="fa-solid fa-folder-open text-blue-400 text-xs shrink-0"></i>
                   <div class="leading-tight min-w-0">
                     <div class="text-xs font-bold text-main flex items-center gap-1.5">
@@ -327,7 +387,7 @@ function renderArchiveSidebar(dates, filterText = "") {
                     <div class="text-[10px] text-dim truncate">${esc(minD)} ~ ${esc(maxD)} · 월간비교 ↗</div>
                   </div>
                 </button>
-                <button type="button" class="month-chev-btn p-1.5 rounded-lg text-dim hover:text-main hover:bg-slate-700/40 transition cursor-pointer" data-toggle-month="${esc(ym)}" title="일별 목록 접기/펼치기">
+                <button type="button" class="month-chev-btn p-1.5 rounded-lg text-dim hover:text-main hover:bg-slate-700/40 transition cursor-pointer" data-toggle-month="${esc(ym)}" title="펼치기/접기">
                   <i class="fa-solid fa-chevron-down text-[10px] month-chevron transition-transform"></i>
                 </button>
               </div>
@@ -392,10 +452,9 @@ function highlightSidebar() {
 }
 
 // ---------------------------------------------------------
-// Global Event Binding & Keyboard Shortcuts
+// Event Binding
 // ---------------------------------------------------------
 function stepDate(direction) {
-  // direction: -1 => older, +1 => newer
   if (!state.currentDate || !state.availableDates.length) return;
   const idx = state.availableDates.indexOf(state.currentDate);
   if (idx < 0) return;
@@ -406,11 +465,21 @@ function stepDate(direction) {
 }
 
 function bindEvents() {
-  document.querySelectorAll(".nav-tab").forEach((tab) => {
-    tab.addEventListener("click", () => switchPage(tab.getAttribute("data-page")));
+  document.querySelectorAll(".nav-tab, .mobile-nav-btn[data-page]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      closeMobileSidebar();
+      switchPage(tab.getAttribute("data-page"));
+    });
+  });
+
+  document.getElementById("mobile-archive-btn")?.addEventListener("click", () => {
+    const sb = document.getElementById("archive-sidebar");
+    if (sb?.classList.contains("-translate-x-full")) openMobileSidebar();
+    else closeMobileSidebar();
   });
 
   document.getElementById("back-to-briefing-btn")?.addEventListener("click", () => switchPage("briefing"));
+  document.getElementById("open-simulator-from-portfolio")?.addEventListener("click", () => openToolsPage({ tab: "portfolio" }));
   document.getElementById("back-to-daily-btn")?.addEventListener("click", () => {
     showDailyView();
     if (state.currentDate) history.replaceState(null, "", `#date=${encodeURIComponent(state.currentDate)}`);
@@ -422,13 +491,17 @@ function bindEvents() {
     if (state.availableDates[0]) loadBriefingByDate(state.availableDates[0]);
   });
 
-  // Heatmap mode switcher
+  // Heatmap mode switcher (2 buttons: sectors | live)
   document.querySelectorAll("#heatmap-mode-tabs .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.heatmapMode = btn.getAttribute("data-mode") || "sectors";
       renderHeatmapSection(state, {
         onSelectTicker: (ticker) => {
           state.selectedWatchlistTicker = ticker;
+          state.wlHoldingFilter = "all";
+          state.wlTypeFilter = "all";
+          state.wlSectorFilter = "all";
+          state.wlSignalFilter = "all";
           renderWatchlistSection(state, state.currentBriefing?.watchlist_comments || [], { onOpenTools: openToolsPage });
           document.getElementById("sec-watchlist")?.scrollIntoView({ behavior: "smooth", block: "start" });
         }
@@ -463,7 +536,7 @@ function bindEvents() {
     applyPreferences();
   });
 
-  // Refresh DB
+  // Refresh data
   document.getElementById("refresh-btn")?.addEventListener("click", () => bootstrapData({ forceRefresh: true }));
 
   // Archive search
@@ -471,35 +544,18 @@ function bindEvents() {
     renderArchiveSidebar(state.availableDates, e.target.value);
   });
 
-  // Mobile drawer
+  // Mobile top drawer button
   document.getElementById("mobile-menu-btn")?.addEventListener("click", () => {
-    document.getElementById("archive-sidebar")?.classList.toggle("-translate-x-full");
-    document.getElementById("sidebar-backdrop")?.classList.toggle("hidden");
+    const sb = document.getElementById("archive-sidebar");
+    if (sb?.classList.contains("-translate-x-full")) openMobileSidebar();
+    else closeMobileSidebar();
   });
   document.getElementById("sidebar-backdrop")?.addEventListener("click", closeMobileSidebar);
-
-  // Keyboard shortcuts (ignore while typing in inputs)
-  document.addEventListener("keydown", (e) => {
-    const tag = (e.target?.tagName || "").toUpperCase();
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (state.activePage === "briefing" && state.currentView === "daily") {
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        stepDate(-1);
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        stepDate(1);
-      }
-    }
-    if (e.key === "/") {
-      e.preventDefault();
-      document.getElementById("archive-search-input")?.focus();
-    }
-  });
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   applyPreferences();
+  initPwaInstall();
   bindEvents();
   bootstrapData();
 });

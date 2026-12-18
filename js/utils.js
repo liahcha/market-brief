@@ -1,4 +1,5 @@
-// Market Brief v3 — Pure Utility, Normalization & SVG Helpers
+// Market Brief v4 — Pure Utility, Normalization & SVG Helpers
+import { HOLDING_TICKER_SET, SECTOR_OVERRIDES } from "./config.js";
 
 export function esc(str) {
   if (str === null || str === undefined) return "";
@@ -108,6 +109,11 @@ export function normalizeWatchlistItem(row) {
   const assetLabel =
     row.asset_label ||
     (isEtf ? (market === "KR" ? "국내 ETF" : "미국 ETF") : market === "KR" ? "국내주식" : "미국주식");
+  const rawSector = (row.sector || "기타").trim() || "기타";
+  const sector = rawSector === "기타" && SECTOR_OVERRIDES[ticker.toUpperCase()] ? SECTOR_OVERRIDES[ticker.toUpperCase()] : rawSector;
+  const isHolding = row.is_holding !== undefined && row.is_holding !== null
+    ? Boolean(row.is_holding)
+    : HOLDING_TICKER_SET.has(ticker.toUpperCase());
 
   return {
     tv_symbol: tv,
@@ -118,7 +124,8 @@ export function normalizeWatchlistItem(row) {
     currency,
     asset_type: assetType,
     asset_label: assetLabel,
-    sector: (row.sector || "기타").trim() || "기타"
+    sector,
+    is_holding: isHolding
   };
 }
 
@@ -174,7 +181,9 @@ export function resolveHeatmapData(briefing, watchlist = []) {
       const meta = wlMap.get(cTk) || wlMap.get(cTk.split(".")[0]) || wlMap.get(c.name) || {};
       const ticker = meta.yf_ticker || c.ticker || c.name;
       const market = meta.market || (String(ticker).endsWith(".KS") || String(ticker).endsWith(".KQ") || /^\d{6}$/.test(String(ticker)) ? "KR" : "US");
-      const sector = c.sector || meta.sector || "기타";
+      const rawSec = c.sector || meta.sector || "기타";
+      const sector = rawSec === "기타" && SECTOR_OVERRIDES[String(ticker).toUpperCase()] ? SECTOR_OVERRIDES[String(ticker).toUpperCase()] : rawSec;
+      const isHolding = c.is_holding !== undefined ? Boolean(c.is_holding) : meta.is_holding ?? HOLDING_TICKER_SET.has(String(ticker).toUpperCase());
       if (!grouped.has(sector)) grouped.set(sector, []);
       grouped.get(sector).push({
         ticker,
@@ -182,7 +191,8 @@ export function resolveHeatmapData(briefing, watchlist = []) {
         market,
         currency: market === "KR" ? "KRW" : "USD",
         price: c.price ?? null,
-        change_pct: Number(c.change_pct)
+        change_pct: Number(c.change_pct),
+        is_holding: isHolding
       });
     });
 
